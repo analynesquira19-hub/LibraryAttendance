@@ -19,6 +19,9 @@ const PAGES: Record<string, [label: string, page: Page]> = {
   '/settings': ['Settings', (root) => settingsPage(root, me!)],
 };
 
+// Decorative: the university's name is always written beside it.
+const seal = () => h('img', { class: 'seal', src: '/images/evsu-seal.svg', alt: '', width: 350, height: 350 });
+
 function showPage() {
   if (!me) return;
   leave?.();
@@ -29,7 +32,7 @@ function showPage() {
   document.title = `${label} | Library attendance`;
   const main = h('main', { tabindex: -1 });
   app.replaceChildren(h('nav', { class: 'side', 'aria-label': 'Main' },
-    h('p', { class: 'brand' }, 'Library attendance', h('small', null, 'EVSU Ormoc Campus')),
+    h('div', { class: 'brand' }, seal(), h('p', null, 'Library attendance', h('small', null, 'EVSU Ormoc Campus'))),
     h('ul', null, Object.entries(PAGES).map(([p, [name]]) => h('li', null, h('a', { href: `#${p}`, 'aria-current': p === current && 'page' }, name)))),
     h('div', { class: 'who' }, h('span', null, me.fullName), h('button', { onclick: signOut }, 'Sign out'))), main);
   leave = page(main, new URLSearchParams(params));
@@ -51,7 +54,7 @@ function showSignIn(message = '') {
     button.disabled = true;
     try { await signIn(email.value.trim(), password.value); await enter(); } catch (err) { error.textContent = (err as Error).message; }
     button.disabled = false;
-  } }, h('h1', null, 'Library attendance'), h('p', null, 'For library staff of EVSU Ormoc Campus.'),
+  } }, seal(), h('h1', null, 'Library attendance'), h('p', null, 'For library staff of EVSU Ormoc Campus.'),
     field('Email', email), field('Password', password), error, button)));
 }
 

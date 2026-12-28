@@ -10,3 +10,4 @@ await build({
   loader: { '.woff2': 'file' }, assetNames: 'fonts/[name]-[hash]',
 });
 await cp('src/web/index.html', `${out}/index.html`);
+await cp('src/web/images', `${out}/images`, { recursive: true });
