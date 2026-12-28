@@ -1,112 +1,177 @@
-import { get } from '../api.js';
-import { h } from '../dom.js';
-import { clock, day, duration, plural, time } from '../format.js';
+import { get, put, query } from '../api.js';
+import { hourChart } from '../chart.js';
+import { h, toast } from '../dom.js';
+import { ago, clock, day, duration, hour, plural, time, today } from '../format.js';
+import { LEVEL, pollNow, watch, type Dashboard, type Inside } from '../live.js';
+import { shelf } from '../shelf.js';
+import { figure, type Analytics } from './reports.js';
+import { closeVisit } from './visits.js';
 
-interface Dashboard {
-  serverTime: string; count: number; capacity: number | null; level: 'unset' | 'normal' | 'near' | 'full' | 'above';
-  remaining: number | null; rate: number | null; needsReview: number; entriesToday: number;
-  inside: { id: string; timeIn: string; studentNo: string; fullName: string | null; needsReview: boolean }[];
-  recent: { id: number; at: string; station: string; result: string; accepted: boolean; studentNo: string | null; uid: string }[];
-  stations: { id: string; name: string; active: boolean; lastSeenAt: string | null }[];
-}
-
-const LEVEL: Record<Dashboard['level'], [icon: string, title: string]> = {
-  unset: ['', 'Capacity not set'],
-  normal: ['', 'Room available'],
-  near: ['▲', 'Near capacity'],
-  full: ['■', 'Full'],
-  above: ['■', 'Above capacity'],
-};
-
-export const RESULT: Record<string, string> = {
-  TIME_IN: 'Timed in', TIME_OUT: 'Timed out', TOO_SOON: 'Repeated tap, ignored', ALREADY_INSIDE: 'Already timed in',
-  NOT_INSIDE: 'No time-in found', UNKNOWN_CARD: 'Card not registered', CARD_INACTIVE: 'Card not active',
-  REGISTRATION_CAPTURED: 'Card read for registration', REGISTRATION_CARD_IN_USE: 'Card already registered', REGISTRATION_BUSY: 'Registration in progress',
+/** What a tap did: a short tag to scan down the list, and the full sentence. */
+const RESULT: Record<string, [tag: string, text: string]> = {
+  TIME_IN: ['In', 'Timed in'], TIME_OUT: ['Out', 'Timed out'],
+  TOO_SOON: ['Refused', 'Second tap too soon, ignored'], ALREADY_INSIDE: ['Refused', 'Already timed in'],
+  NOT_INSIDE: ['Refused', 'No time-in found'], UNKNOWN_CARD: ['Refused', 'Card not registered to a student'], CARD_INACTIVE: ['Refused', 'Card not active'],
+  REGISTRATION_CAPTURED: ['Card', 'Read for registration'], REGISTRATION_CARD_IN_USE: ['Refused', 'Card already belongs to a student'],
+  REGISTRATION_BUSY: ['Refused', 'A registration was in progress'],
 };
 
 export function dashboardPage(root: HTMLElement) {
-  const freshness = h('p', { class: 'freshness', role: 'status' }, 'Loading');
-  const live = h('div');
-  root.append(h('header', { class: 'page-head' }, h('h1', null, 'Inside the library'), freshness), live);
+  const count = h('strong', null, '–');
+  const unit = h('span', null, 'students inside');
+  const state = h('b', { class: 'state' }, 'Loading');
+  const detail = h('div', { class: 'detail' });
+  const freshness = h('p', { class: 'freshness' });
+  const shelfBox = h('div', { class: 'shelf-box' });
+  const announce = h('p', { class: 'sr', role: 'status' });
+  const now = h('section', { class: 'now' }, h('div', { class: 'now-inner' },
+    h('div', { class: 'tally' }, h('h1', null, count, unit), state, detail),
+    shelfBox, h('div', { class: 'now-foot' }, h('p', null, 'Counted from card taps, so staff, guests and missed taps are not included.'), freshness)), announce);
 
-  let stopped = false;
-  let timer = 0;
-  let lastGood = '';
-  let drawn = '';
+  const notice = h('div');
+  const search = h('input', { type: 'search', placeholder: 'Find a student inside', 'aria-label': 'Find a student inside', hidden: true });
+  const insideBox = h('div');
+  const tapsBox = h('div');
+  const stationsBox = h('div');
+  const todayBox = h('div', { class: 'today' });
+  root.append(now, h('div', { class: 'wrap' }, notice, h('div', { class: 'columns desk' },
+    h('section', null, h('div', { class: 'section-head' }, h('h2', null, 'Students inside'), search), insideBox),
+    h('section', { class: 'today-section' }, h('h2', null, 'Today so far'), todayBox),
+    h('div', { class: 'side' }, h('section', null, h('h2', null, 'Latest taps'), tapsBox), h('section', null, h('h2', null, 'Stations'), stationsBox)))));
 
-  async function refresh() {
-    try {
-      const data = await get<Dashboard>('/dashboard', 5000);
-      if (stopped) return;
-      lastGood = data.serverTime;
-      freshness.className = 'freshness';
-      freshness.textContent = `Updated ${clock(lastGood)}`;
-      live.classList.remove('stale');
-      // Redraw only on a change, so text can be selected and screen readers stay quiet.
-      const { serverTime, ...content } = data;
-      const key = JSON.stringify(content) + serverTime.slice(0, 16);
-      if (key !== drawn) { live.replaceChildren(...draw(data)); drawn = key; }
-    } catch (err) {
-      if (stopped) return;
-      freshness.className = 'freshness is-stale';
-      freshness.textContent = lastGood
-        ? `Not up to date. Last updated ${clock(lastGood)}. Trying again.`
-        : `${(err as Error).message}`;
-      live.classList.add('stale');
-    }
-    if (!stopped) timer = window.setTimeout(refresh, 2000);
+  let data: Dashboard | null = null;
+  let lastTap = 0;
+  const drawn = new Map<HTMLElement, string>();
+  /** Redraws a part only when its content changed, so text can be selected and a focused button keeps its focus. */
+  function redraw(box: HTMLElement, content: unknown, draw: () => (Node | string)[]) {
+    const key = JSON.stringify(content);
+    if (drawn.get(box) === key) return;
+    drawn.set(box, key);
+    const focused = box.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
+    box.replaceChildren(...draw());
+    if (focused) box.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus();
   }
-  void refresh();
-  return () => { stopped = true; clearTimeout(timer); };
-}
 
-function draw(d: Dashboard): Node[] {
-  const [icon, title] = LEVEL[d.level];
-  const detail = d.capacity === null
-    ? [h('a', { href: '#/settings' }, 'Set the capacity'), ' to turn on alerts.']
-    : [d.level === 'above' ? `${d.count - d.capacity} over the capacity of ${d.capacity}` : `${plural(d.remaining!, 'place')} left of ${d.capacity}, ${d.rate}% used`];
+  const find = (id: string) => {
+    if (search.value) { search.value = ''; drawInside(); }
+    const row = insideBox.querySelector<HTMLElement>(`tr[data-visit="${id}"]`);
+    if (!row) return;
+    row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    row.classList.remove('found');
+    void row.offsetWidth; // restarts the highlight when the same book is picked twice
+    row.classList.add('found');
+  };
 
-  return [
-    h('section', { class: `occupancy level-${d.level}` },
-      h('div', { class: 'count' }, h('strong', null, d.count), h('span', null, d.count === 1 ? 'student' : 'students')),
-      h('div', { class: 'state', role: 'status' }, h('b', null, icon && h('i', { 'aria-hidden': 'true' }, icon), title), h('span', null, detail)),
-      shelf(d.count, d.capacity),
-      h('p', { class: 'note' }, 'Estimated from card taps. Staff, guests and missed taps are not counted.')),
-    d.needsReview > 0 && h('p', { class: 'notice' },
-      `${plural(d.needsReview, 'student')} did not time out on an earlier day and still ${d.needsReview === 1 ? 'counts' : 'count'} as inside. `,
-      h('a', { href: '#/visits?status=review' }, 'Review these visits')),
-    h('div', { class: 'columns' },
-      h('section', null, h('h2', null, 'Students inside'),
-        d.inside.length ? h('table', null,
-          h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', null, 'Time in'), h('th', { class: 'num' }, 'Stay'))),
-          h('tbody', null, d.inside.map((v) => h('tr', null,
-            h('td', null, h('b', null, v.studentNo), v.fullName && h('small', null, v.fullName)),
-            h('td', null, time(v.timeIn), v.needsReview && h('small', { class: 'warn' }, `Missed time-out, ${day(v.timeIn)}`)),
-            h('td', { class: 'num' }, v.needsReview ? '' : duration((Date.parse(d.serverTime) - Date.parse(v.timeIn)) / 60_000))))))
-          : h('p', { class: 'empty' }, 'Nobody is inside. Students appear here when they tap at the Time-In station.')),
-      h('section', null, h('h2', null, 'Latest taps'),
-        d.recent.length ? h('ol', { class: 'taps' }, d.recent.map((s) => h('li', { class: s.accepted ? 'ok' : 'no' },
-          h('i', { 'aria-hidden': 'true' }, s.accepted ? '✓' : '✕'),
-          h('span', null, h('b', null, s.studentNo ?? `Card ${s.uid}`), h('small', null, RESULT[s.result] ?? s.result)),
-          h('time', null, clock(s.at)))))
-          : h('p', { class: 'empty' }, 'No taps yet.'),
-        h('p', { class: 'note' }, `${plural(d.entriesToday, 'entry', 'entries')} today. `,
-          d.stations.map((s) => `${s.name}: ${!s.active ? 'turned off' : s.lastSeenAt ? `last heard ${day(s.lastSeenAt)}, ${time(s.lastSeenAt)}` : 'not connected yet'}. `)))),
-  ].filter((n): n is Exclude<typeof n, false> => n !== false);
-}
+  function drawInside() {
+    if (!data) return;
+    const d = data;
+    const needle = search.value.trim().toLowerCase();
+    const rows = d.inside.filter((v) => !needle || v.studentNo.toLowerCase().includes(needle) || v.fullName?.toLowerCase().includes(needle));
+    search.hidden = d.inside.length <= 8 && !needle;
+    redraw(insideBox, [rows, needle, d.serverTime.slice(0, 16)], () => !d.inside.length
+      ? [h('p', { class: 'empty' }, 'Nobody is inside. Students appear here when they tap at the Time-In station.')]
+      : !rows.length ? [h('p', { class: 'empty' }, `No student inside matches “${search.value.trim()}”.`)]
+      : [h('table', { class: 'inside' },
+        h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', null, 'Time in'), h('th', { class: 'num' }, 'Stay'), h('th', null, h('span', { class: 'sr' }, 'Actions')))),
+        h('tbody', null, rows.map((v) => row(v, d.serverTime))))]);
+  }
 
-/** Capacity as a bookshelf: one book per student, empty slots are places left. */
-function shelf(count: number, capacity: number | null) {
-  const slots = Math.max(capacity ?? 0, count, capacity === null ? 1 : 0);
-  const per = Math.ceil(slots / 100); // very large libraries: one book stands for several students
-  const total = Math.ceil(slots / per);
-  const nearFrom = capacity === null ? Infinity : Math.ceil(0.8 * capacity);
-  const books = Array.from({ length: total }, (_, i) => {
-    const upTo = i * per + 1;
-    const kind = upTo > count ? 'empty' : capacity !== null && upTo > capacity ? 'over' : upTo >= nearFrom ? 'near' : 'book';
-    const el = h('i', { class: `${kind} t${(i * 7) % 5}` });
-    return el;
-  });
-  return h('div', { class: 'shelf', 'aria-hidden': 'true' }, h('div', { class: total > 40 ? 'books thin' : 'books' }, books),
-    h('div', { class: 'board' }, per > 1 ? `Each book is ${per} students` : capacity === null ? '' : `Alert from ${nearFrom} students`));
+  const row = (v: Inside, serverTime: string) => h('tr', { 'data-visit': v.id, class: v.needsReview && 'late' },
+    h('td', null, h('b', null, v.studentNo), v.fullName && h('small', null, v.fullName)),
+    h('td', null, time(v.timeIn), v.needsReview && h('small', { class: 'warn' }, day(v.timeIn))),
+    h('td', { class: 'num' }, v.needsReview ? h('span', { class: 'warn' }, 'Missed time-out') : duration((Date.parse(serverTime) - Date.parse(v.timeIn)) / 60_000)),
+    h('td', { class: 'row-actions' }, h('button', { 'data-key': v.id, 'aria-label': `Close the visit of ${v.studentNo}`, onclick: () => closeVisit(v, data?.serverTime ?? serverTime, pollNow) }, 'Close visit')));
+
+  function capacityForm() {
+    const places = h('input', { type: 'number', min: 1, max: 100000, step: 1, required: true, 'aria-label': 'Student capacity', placeholder: 'Places' });
+    const button = h('button', null, 'Set capacity');
+    return h('form', { class: 'set-capacity', onsubmit: async (e: SubmitEvent) => {
+      e.preventDefault();
+      button.disabled = true;
+      try {
+        const { cooldownSeconds } = await get<{ cooldownSeconds: number }>('/settings');
+        await put('/settings', { capacity: Number(places.value), cooldownSeconds });
+        toast('Capacity set. Change it any time in Settings.');
+        await pollNow();
+      } catch (err) { toast((err as Error).message, true); }
+      button.disabled = false;
+    } }, h('p', null, 'How many students fit? This turns on the alerts.'), places, button);
+  }
+
+  let summaryKey = '';
+  /** One or two busiest hours are named in large type, more are listed below it. */
+  function busiest(a: Analytics) {
+    const names = a.peakHours.map((x) => hour(x)).join(', ');
+    const most = plural(Math.max(...a.hourly.map((x) => x.entries)), 'entry', 'entries');
+    return a.peakHours.length > 2 ? figure('Busiest hours', `${a.peakHours.length} tied`, `${names}, ${most} each`)
+      : figure(a.peakHours.length > 1 ? 'Busiest hours' : 'Busiest hour', names, a.peakHours.length > 1 ? `${most} each` : most);
+  }
+
+  /** Figures for today, fetched again only when a visit started or ended. */
+  async function drawToday(d: Dashboard) {
+    const key = JSON.stringify([today(), d.entriesToday, d.inside.map((v) => v.id)]);
+    if (key === summaryKey) return;
+    summaryKey = key;
+    try {
+      const a = await get<Analytics>(`/analytics${query({ from: today(), to: today() })}`);
+      if (key !== summaryKey) return;
+      redraw(todayBox, a, () => !a.entries ? [h('p', { class: 'empty' }, 'No visits yet today.')] : [
+        h('dl', { class: 'figures' },
+          figure('Visits', String(a.entries), plural(a.students, 'different student')),
+          figure('Average stay', a.averageMinutes === null ? 'None yet' : duration(a.averageMinutes), `${plural(a.completed, 'completed visit')}`),
+          busiest(a)),        hourChart(a.hourly, todayBox.clientWidth, 200)]);
+    } catch (err) {
+      if (key !== summaryKey) return;
+      summaryKey = ''; // the next update tries again
+      if (!drawn.has(todayBox)) todayBox.replaceChildren(h('p', { class: 'empty' }, (err as Error).message));
+    }
+  }
+
+  search.addEventListener('input', drawInside);
+
+  const stop = watch((live) => {
+    if (live.data) {
+      data = live.data;
+      const d = live.data;
+      now.className = `now is-${d.level}`;
+      count.textContent = String(d.count);
+      unit.textContent = d.count === 1 ? 'student inside' : 'students inside';
+      state.textContent = LEVEL[d.level];
+      // Not redrawn on a tap while there is no capacity, so a number being typed is kept.
+      redraw(detail, d.capacity === null ? null : [d.capacity, d.count], () => d.capacity === null ? [capacityForm()]
+        : [d.level === 'above' ? `${d.count - d.capacity} over the capacity of ${d.capacity}` : d.level === 'full' ? `All ${d.capacity} places are taken` : `${plural(d.remaining!, 'place')} left of ${d.capacity}`]);
+      const spoken = d.capacity === null ? '' : `${LEVEL[d.level]}, capacity ${d.capacity}`;
+      if (announce.textContent !== spoken) announce.textContent = spoken; // read aloud only when the level changes
+
+      const before = drawn.has(shelfBox) ? new Set((JSON.parse(drawn.get(shelfBox)!)[1] as Inside[]).map((v) => v.id)) : null;
+      redraw(shelfBox, [d.capacity, d.inside], () => [shelf(d, before, find)]);
+
+      redraw(notice, d.needsReview, () => d.needsReview ? [h('p', { class: 'notice' },
+        h('span', null, h('b', null, `${plural(d.needsReview, 'student')} did not time out on an earlier day.`),
+          d.needsReview === 1 ? ' Still counted as inside, as the outlined book above.' : ' Still counted as inside, as the outlined books above.'),
+        h('a', { class: 'button', href: '#/visits?status=review' }, 'Review these visits'))] : []);
+
+      drawInside();
+      const newest = d.recent[0]?.id ?? 0;
+      redraw(tapsBox, d.recent, () => [
+        d.recent.length ? h('ol', { class: 'taps' }, d.recent.slice(0, 8).map((s) => {
+          const [tag, text] = RESULT[s.result] ?? ['', s.result];
+          return h('li', { class: lastTap && s.id > lastTap ? 'arrive' : '' },
+            h('span', { class: `tag tag-${tag.toLowerCase()}` }, tag),
+            h('span', null, h('b', null, s.studentNo ?? `Card ${s.uid}`), tag !== 'In' && tag !== 'Out' && h('small', null, text)),
+            h('time', null, clock(s.at)));
+        })) : h('p', { class: 'empty' }, 'No taps yet. The next card tapped at a station shows here.')]);
+      void drawToday(d);
+      lastTap = newest;
+
+      redraw(stationsBox, [d.stations, d.serverTime.slice(0, 16)], () => [h('ul', { class: 'stations' }, d.stations.map((s) => h('li', null, h('b', null, s.name),
+        h('span', null, !s.active ? 'Turned off' : s.lastSeenAt ? `Last contact ${ago(s.lastSeenAt, d.serverTime)}` : 'Not connected yet'))))]);
+    }
+    now.classList.toggle('stale', !!live.error);
+    freshness.classList.toggle('is-stale', !!live.error);
+    freshness.textContent = !live.error ? `Updated ${clock(data!.serverTime)}`
+      : data ? `Not up to date. Last updated ${clock(data.serverTime)}. Trying again.` : live.error;
+    if (!data) state.textContent = 'No data yet';
+  }, 2000);
+  return stop;
 }

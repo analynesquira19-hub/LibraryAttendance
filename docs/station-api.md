@@ -72,7 +72,7 @@ To check without sending the tap again, use `GET /api/station/scans/<requestId>`
 { "mode": "normal", "serverTime": "...", "lcd": ["TIME-IN", "Tap your card"] }
 ```
 
-During a registration, the Time-In station gets `"mode": "registration"`, `secondsLeft`, and text asking for the new card. Taps are sent the same way in both modes, so this only changes the idle screen. It also keeps **Last heard** in Settings up to date.
+During a registration, the Time-In station gets `"mode": "registration"`, `secondsLeft`, and text asking for the new card. Taps are sent the same way in both modes, so this only changes the idle screen. It also keeps **Last contact** in Settings up to date.
 
 ## Try it without hardware
 
