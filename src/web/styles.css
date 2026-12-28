@@ -20,6 +20,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+html { scroll-padding-top: 8rem; } /* keeps a focused control clear of the fixed header */
 body { margin: 0; }
 h1, h2, p, dl, dd, ol, ul { margin: 0; }
 ol, ul { padding: 0; list-style: none; }
@@ -55,9 +56,9 @@ main { overflow-x: clip; }
 #app[data-page="/"] { --below: var(--maroon); --on-below: #fff; }
 #app[data-page="/"][data-level="near"] { --below: var(--gold); --on-below: var(--maroon-deep); }
 #app[data-page="/"]:is([data-level="full"], [data-level="above"]) { --below: var(--red); --on-below: #fff; }
-.skip { position: absolute; left: 1rem; top: -4rem; z-index: 2; }
+.skip { position: absolute; left: 1rem; top: -4rem; z-index: 3; }
 .skip:focus { top: .5rem; }
-.top { background: var(--maroon-deep); color: #fff; display: grid; grid-template-columns: 1fr auto 1fr; gap: 0 1.5rem; padding: 0 var(--gutter); }
+.top { position: sticky; top: 0; z-index: 2; background: var(--maroon-deep); color: #fff; display: grid; grid-template-columns: 1fr auto 1fr; gap: 0 1.5rem; padding: 0 var(--gutter); }
 .top :focus-visible { outline-color: var(--gold); }
 .brand { display: flex; align-items: center; gap: .75rem; padding: .625rem 0; font: 650 1.125rem/1.2 var(--title); }
 @media (min-width: 48.01rem) { .brand { white-space: nowrap; } }
