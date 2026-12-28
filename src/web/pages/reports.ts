@@ -1,9 +1,9 @@
 import { download, get, query } from '../api.js';
-import { columnChart } from '../chart.js';
+import { columnChart, hourChart } from '../chart.js';
 import { field, h, toast } from '../dom.js';
 import { daysAgo, duration, hour, plural, today } from '../format.js';
 
-interface Analytics {
+export interface Analytics {
   from: string; to: string; entries: number; students: number; completed: number; averageMinutes: number | null; stillOpen: number; unknownDeparture: number;
   peakHours: number[]; hourly: { hour: number; entries: number }[]; daily: { date: string; entries: number }[];
   monthly: { month: string; entries: number; students: number; averageMinutes: number | null }[];
@@ -57,8 +57,6 @@ function draw(a: Analytics): (Node | string)[] {
   const left = [a.stillOpen && `${plural(a.stillOpen, 'visit')} still open`, a.unknownDeparture && `${a.unknownDeparture} with an unknown time-out`].filter(Boolean).join(' and ');
   const peakCount = Math.max(...a.hourly.map((x) => x.entries));
   const peak = a.peakHours.map((x) => `${hour(x)} to ${hour((x + 1) % 24)}`).join(', ');
-  const used = a.hourly.filter((x) => x.entries);
-  const hours = a.hourly.slice(Math.min(7, used[0]!.hour), Math.max(18, used.at(-1)!.hour + 1));
 
   return [
     h('p', { class: 'period' }, period),
@@ -68,8 +66,7 @@ function draw(a: Analytics): (Node | string)[] {
       figure('Busiest hour', a.peakHours.length > 2 ? `${a.peakHours.length} hours tied` : peak, `${plural(peakCount, 'entry', 'entries')}${a.peakHours.length > 2 ? ` each: ${peak}` : a.peakHours.length === 2 ? ' each, tied' : ''}`)),
     a.daily.length > 1 && a.daily.length <= 62 ? h('section', null, h('h2', null, 'Visits per day'),
       columnChart(a.daily.map((d) => ({ label: shortDay(d.date), full: longDay(d.date), value: d.entries })), 'Date', 'Visits')) : '',
-    h('section', null, h('h2', null, 'Entries by hour'),
-      columnChart(hours.map((x) => ({ label: hour(x.hour), full: `${hour(x.hour)} to ${hour((x.hour + 1) % 24)}`, value: x.entries })), 'Hour', 'Entries')),
+    h('section', null, h('h2', null, 'Entries by hour'), hourChart(a.hourly)),
     h('div', { class: 'columns' },
       h('section', null, h('h2', null, 'By month'), h('table', null,
         h('thead', null, h('tr', null, h('th', null, 'Month'), h('th', { class: 'num' }, 'Visits'), h('th', { class: 'num' }, 'Students'), h('th', { class: 'num' }, 'Average stay'))),
@@ -81,6 +78,6 @@ function draw(a: Analytics): (Node | string)[] {
   ];
 }
 
-function figure(label: string, value: string, note: string) {
+export function figure(label: string, value: string, note: string) {
   return h('div', null, h('dt', null, label), h('dd', null, h('strong', null, value), h('small', null, note)));
 }

@@ -1,7 +1,10 @@
-import { h } from '../dom.js';
-import { ago, clock, day, duration, plural, time } from '../format.js';
+import { get, put, query } from '../api.js';
+import { hourChart } from '../chart.js';
+import { h, toast } from '../dom.js';
+import { ago, clock, day, duration, hour, plural, time, today } from '../format.js';
 import { LEVEL, pollNow, watch, type Dashboard, type Inside } from '../live.js';
 import { shelf } from '../shelf.js';
+import { figure, type Analytics } from './reports.js';
 import { closeVisit } from './visits.js';
 
 /** What a tap did: a short tag to scan down the list, and the full sentence. */
@@ -17,7 +20,7 @@ export function dashboardPage(root: HTMLElement) {
   const count = h('strong', null, '–');
   const unit = h('span', null, 'students inside');
   const state = h('b', { class: 'state' }, 'Loading');
-  const detail = h('p', { class: 'detail' });
+  const detail = h('div', { class: 'detail' });
   const freshness = h('p', { class: 'freshness' });
   const shelfBox = h('div', { class: 'shelf-box' });
   const announce = h('p', { class: 'sr', role: 'status' });
@@ -30,8 +33,10 @@ export function dashboardPage(root: HTMLElement) {
   const insideBox = h('div');
   const tapsBox = h('div');
   const stationsBox = h('div');
+  const todayBox = h('div', { class: 'today' });
   root.append(now, h('div', { class: 'wrap' }, notice, h('div', { class: 'columns desk' },
     h('section', null, h('div', { class: 'section-head' }, h('h2', null, 'Students inside'), search), insideBox),
+    h('section', { class: 'today-section' }, h('h2', null, 'Today so far'), todayBox),
     h('div', { class: 'side' }, h('section', null, h('h2', null, 'Latest taps'), tapsBox), h('section', null, h('h2', null, 'Stations'), stationsBox)))));
 
   let data: Dashboard | null = null;
@@ -77,6 +82,51 @@ export function dashboardPage(root: HTMLElement) {
     h('td', { class: 'num' }, v.needsReview ? h('span', { class: 'warn' }, 'Missed time-out') : duration((Date.parse(serverTime) - Date.parse(v.timeIn)) / 60_000)),
     h('td', { class: 'row-actions' }, h('button', { 'data-key': v.id, 'aria-label': `Close the visit of ${v.studentNo}`, onclick: () => closeVisit(v, data?.serverTime ?? serverTime, pollNow) }, 'Close visit')));
 
+  function capacityForm() {
+    const places = h('input', { type: 'number', min: 1, max: 100000, step: 1, required: true, 'aria-label': 'Student capacity', placeholder: 'Places' });
+    const button = h('button', null, 'Set capacity');
+    return h('form', { class: 'set-capacity', onsubmit: async (e: SubmitEvent) => {
+      e.preventDefault();
+      button.disabled = true;
+      try {
+        const { cooldownSeconds } = await get<{ cooldownSeconds: number }>('/settings');
+        await put('/settings', { capacity: Number(places.value), cooldownSeconds });
+        toast('Capacity set. Change it any time in Settings.');
+        await pollNow();
+      } catch (err) { toast((err as Error).message, true); }
+      button.disabled = false;
+    } }, h('p', null, 'How many students fit? This turns on the alerts.'), places, button);
+  }
+
+  let summaryKey = '';
+  /** One or two busiest hours are named in large type, more are listed below it. */
+  function busiest(a: Analytics) {
+    const names = a.peakHours.map((x) => hour(x)).join(', ');
+    const most = plural(Math.max(...a.hourly.map((x) => x.entries)), 'entry', 'entries');
+    return a.peakHours.length > 2 ? figure('Busiest hours', `${a.peakHours.length} tied`, `${names}, ${most} each`)
+      : figure(a.peakHours.length > 1 ? 'Busiest hours' : 'Busiest hour', names, a.peakHours.length > 1 ? `${most} each` : most);
+  }
+
+  /** Figures for today, fetched again only when a visit started or ended. */
+  async function drawToday(d: Dashboard) {
+    const key = JSON.stringify([today(), d.entriesToday, d.inside.map((v) => v.id)]);
+    if (key === summaryKey) return;
+    summaryKey = key;
+    try {
+      const a = await get<Analytics>(`/analytics${query({ from: today(), to: today() })}`);
+      if (key !== summaryKey) return;
+      redraw(todayBox, a, () => !a.entries ? [h('p', { class: 'empty' }, 'No visits yet today.')] : [
+        h('dl', { class: 'figures' },
+          figure('Visits', String(a.entries), plural(a.students, 'different student')),
+          figure('Average stay', a.averageMinutes === null ? 'None yet' : duration(a.averageMinutes), `${plural(a.completed, 'completed visit')}`),
+          busiest(a)),        hourChart(a.hourly, todayBox.clientWidth, 200)]);
+    } catch (err) {
+      if (key !== summaryKey) return;
+      summaryKey = ''; // the next update tries again
+      if (!drawn.has(todayBox)) todayBox.replaceChildren(h('p', { class: 'empty' }, (err as Error).message));
+    }
+  }
+
   search.addEventListener('input', drawInside);
 
   const stop = watch((live) => {
@@ -87,8 +137,8 @@ export function dashboardPage(root: HTMLElement) {
       count.textContent = String(d.count);
       unit.textContent = d.count === 1 ? 'student inside' : 'students inside';
       state.textContent = LEVEL[d.level];
-      redraw(detail, [d.capacity, d.count], () => d.capacity === null
-        ? [h('a', { href: '#/settings' }, 'Set the capacity'), ' to turn on alerts.']
+      // Not redrawn on a tap while there is no capacity, so a number being typed is kept.
+      redraw(detail, d.capacity === null ? null : [d.capacity, d.count], () => d.capacity === null ? [capacityForm()]
         : [d.level === 'above' ? `${d.count - d.capacity} over the capacity of ${d.capacity}` : d.level === 'full' ? `All ${d.capacity} places are taken` : `${plural(d.remaining!, 'place')} left of ${d.capacity}`]);
       const spoken = d.capacity === null ? '' : `${LEVEL[d.level]}, capacity ${d.capacity}`;
       if (announce.textContent !== spoken) announce.textContent = spoken; // read aloud only when the level changes
@@ -98,20 +148,20 @@ export function dashboardPage(root: HTMLElement) {
 
       redraw(notice, d.needsReview, () => d.needsReview ? [h('p', { class: 'notice' },
         h('span', null, h('b', null, `${plural(d.needsReview, 'student')} did not time out on an earlier day.`),
-          ` ${d.needsReview === 1 ? 'They still count' : 'They all still count'} as inside, shown as ${d.needsReview === 1 ? 'an outlined book' : 'outlined books'} on the shelf.`),
+          d.needsReview === 1 ? ' Still counted as inside, as the outlined book above.' : ' Still counted as inside, as the outlined books above.'),
         h('a', { class: 'button', href: '#/visits?status=review' }, 'Review these visits'))] : []);
 
       drawInside();
       const newest = d.recent[0]?.id ?? 0;
-      redraw(tapsBox, [d.recent, d.entriesToday], () => [
-        d.recent.length ? h('ol', { class: 'taps' }, d.recent.map((s) => {
+      redraw(tapsBox, d.recent, () => [
+        d.recent.length ? h('ol', { class: 'taps' }, d.recent.slice(0, 8).map((s) => {
           const [tag, text] = RESULT[s.result] ?? ['', s.result];
           return h('li', { class: lastTap && s.id > lastTap ? 'arrive' : '' },
             h('span', { class: `tag tag-${tag.toLowerCase()}` }, tag),
             h('span', null, h('b', null, s.studentNo ?? `Card ${s.uid}`), tag !== 'In' && tag !== 'Out' && h('small', null, text)),
             h('time', null, clock(s.at)));
-        })) : h('p', { class: 'empty' }, 'No taps yet. The next card tapped at a station shows here.'),
-        h('p', { class: 'note' }, `${plural(d.entriesToday, 'entry', 'entries')} today`)]);
+        })) : h('p', { class: 'empty' }, 'No taps yet. The next card tapped at a station shows here.')]);
+      void drawToday(d);
       lastTap = newest;
 
       redraw(stationsBox, [d.stations, d.serverTime.slice(0, 16)], () => [h('ul', { class: 'stations' }, d.stations.map((s) => h('li', null, h('b', null, s.name),

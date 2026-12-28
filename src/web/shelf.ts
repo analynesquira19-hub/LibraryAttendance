@@ -18,7 +18,7 @@ function look(studentNo: string) {
  * Hidden from screen readers because the table below holds the same facts.
  */
 export function shelf(d: Dashboard, before: Set<string> | null, pick: (id: string) => void) {
-  const places = d.capacity ?? Math.max(d.count, 1);
+  const places = d.capacity ?? Math.max(d.count, 20); // without a capacity, simply a shelf with room on it
   const per = Math.ceil(Math.max(places, d.count) / MAX);
   const slots = Math.ceil(places / per);
   const visits = [...d.inside].sort((a, b) => a.timeIn.localeCompare(b.timeIn)); // newest at the right-hand end
@@ -30,7 +30,7 @@ export function shelf(d: Dashboard, before: Set<string> | null, pick: (id: strin
   const tip = h('div', { class: 'tip', hidden: true });
   const els = Array.from({ length: total }, (_, i) => {
     const book = books[i];
-    if (!book) return h('i', { class: 'space' });
+    if (!book) return h('i', { class: d.capacity === null ? 'space' : 'space free' });
     const { visit } = book;
     const { height, cloth } = look(book.key);
     const el = h('i', { class: `book cloth-${cloth}${visit?.needsReview ? ' unsure' : ''}${i >= slots ? ' over' : ''}${visit && before && !before.has(visit.id) ? ' arrive' : ''}` },

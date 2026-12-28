@@ -51,8 +51,8 @@ input, select { padding: .375rem .625rem; width: 100%; }
 
 /* ---- header: pages are the divider tabs of a card drawer ---- */
 #app { --below: var(--paper); --on-below: var(--maroon-deep); }
-#app[data-page="/"] { --below: var(--tint); }
-#app[data-page="/"][data-level="near"] { --below: var(--gold); }
+#app[data-page="/"] { --below: var(--maroon); --on-below: #fff; }
+#app[data-page="/"][data-level="near"] { --below: var(--gold); --on-below: var(--maroon-deep); }
 #app[data-page="/"]:is([data-level="full"], [data-level="above"]) { --below: var(--red); --on-below: #fff; }
 .skip { position: absolute; left: 1rem; top: -4rem; z-index: 2; }
 .skip:focus { top: .5rem; }
@@ -93,29 +93,34 @@ input, select { padding: .375rem .625rem; width: 100%; }
 .reveal { display: grid; grid-template-columns: 1fr auto; gap: .375rem; }
 
 /* ---- dashboard: the colour of the whole band is the state ---- */
-.now { background: var(--tint); --cloth: var(--maroon); --cloth-2: #8d3a37; --cloth-3: var(--maroon-deep); --band: var(--gold); --plate: #fff; --plate-ink: var(--ink); --wood: #3d1011; --soft: var(--muted); }
-.now.is-near { background: var(--gold); --band: #fff; --soft: var(--maroon-deep); }
-.now:is(.is-full, .is-above) { background: var(--red); color: #fff; --cloth: #fff; --cloth-2: #fff; --cloth-3: #fbe9e9; --band: var(--red); --plate: transparent; --plate-ink: var(--maroon-deep); --soft: #fff; }
+.now { background: var(--maroon); color: #fff; --cloth: #fff; --cloth-2: #f0dcda; --cloth-3: #dcb9b6; --band: var(--maroon); --plate: transparent; --plate-ink: var(--maroon-deep); --wood: #3d1011; --soft: #f0dcda; --free: rgb(61 16 17 / .28); }
+.now.is-near { background: var(--gold); color: var(--ink); --cloth: var(--maroon); --cloth-2: #8d3a37; --cloth-3: var(--maroon-deep); --band: var(--gold); --plate: #fff; --plate-ink: var(--ink); --soft: var(--maroon-deep); --free: rgb(110 74 0 / .16); }
+.now:is(.is-full, .is-above) { background: var(--red); --band: var(--red); --soft: #fff; }
 .now-inner { max-width: 80rem; margin: 0 auto; padding: 2.25rem var(--gutter) 1.25rem; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.25rem clamp(2rem, 5vw, 4.5rem); align-items: end; }
 .tally h1 { display: grid; font-weight: 600; font-size: 1.3125rem; letter-spacing: 0; line-height: 1.3; }
 .tally strong { font-size: clamp(6rem, 12vw, 9.5rem); line-height: .82; font-weight: 750; letter-spacing: -.04em; margin: 0 0 .5rem -.04em; font-variant-numeric: lining-nums; }
 .tally .state { display: block; margin-top: .875rem; font-size: 1.3125rem; line-height: 1.3; }
-.now a { color: inherit; }
+.now a { color: inherit; } .now :focus-visible { outline-color: currentColor; }
+.now:is(.is-near, .is-full, .is-above) .state { width: fit-content; padding: .125rem .75rem; border-radius: 4px; background: var(--maroon-deep); color: #fff; }
+.now:is(.is-full, .is-above) .state { background: #fff; color: var(--red); }
+.set-capacity { display: grid; grid-template-columns: 6rem auto; justify-content: start; gap: .5rem; } .set-capacity p { grid-column: 1 / -1; max-width: 15rem; line-height: 1.35; }
+.set-capacity :is(input, button) { color: var(--ink); border-color: transparent; }
 .now-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .125rem 1.5rem; font-size: .9375rem; color: var(--soft); }
 .freshness { font-variant-numeric: tabular-nums; }
 .freshness.is-stale { color: inherit; font-weight: 700; }
 .now.stale { opacity: 1; } .now.stale :is(.tally, .shelf-box) { opacity: .55; }
 
-.shelf { position: relative; max-width: calc(var(--n) * 4.25rem); }
+.shelf { position: relative; max-width: calc(var(--n) * 7rem); }
 .books { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 3px; height: 13rem; align-items: end; }
 .books.thin { gap: 1px; }
 .book { position: relative; container-type: size; background: linear-gradient(var(--cloth) 7%, var(--band) 7% 8.5%, var(--cloth) 8.5% 10.5%, var(--band) 10.5% 12%, var(--cloth) 12%); border-radius: 2px 2px 0 0; cursor: pointer; transform-origin: bottom; }
 .book.cloth-1 { --cloth: var(--cloth-2); } .book.cloth-2 { --cloth: var(--cloth-3); }
-.book span { position: absolute; inset: auto 0 10%; margin: auto; width: 1.375rem; padding: .375rem 0; background: var(--plate); color: var(--plate-ink); font-size: .8125rem; line-height: 1.375rem; font-weight: 600; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; border-radius: 1px; max-height: 72%; overflow: hidden; }
+.book span { position: absolute; inset: auto 0 10%; margin: auto; width: 1.375rem; padding: .375rem 0; background: var(--plate); color: var(--plate-ink); font-size: .8125rem; line-height: 1.375rem; font-weight: 600; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; border-radius: 1px; max-height: 84%; overflow: hidden; }
 @container (max-width: 21px) { .book span { display: none; } }
 .book.unsure { background: none; border: 2px solid var(--cloth); border-bottom: 0; }
 .book.unsure span { background: none; color: inherit; }
 .book.over { --cloth: var(--gold); --band: var(--maroon-deep); --plate-ink: var(--maroon-deep); }
+.space.free { height: 74%; background: var(--free); border-radius: 2px 2px 0 0; }
 .board { height: .75rem; background: var(--wood); border-radius: 1px; }
 .marks { position: relative; height: 1.75rem; font-size: .875rem; color: var(--soft); }
 .mark { position: absolute; top: 0; padding: .25rem .5rem 0 0; border-right: 2px solid currentColor; transform: translateX(-100%); white-space: nowrap; }
@@ -123,12 +128,14 @@ input, select { padding: .375rem .625rem; width: 100%; }
 .shelf .tip { bottom: calc(100% + .5rem); transform: translateX(-50%); }
 
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; background: var(--gold-pale); padding: .875rem 1.25rem; margin-top: 1.5rem; border-radius: 5px; }
-.notice span { flex: 1 1 22rem; max-width: 44rem; }
+.notice span { flex: 1 1 22rem; }
 .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.5rem 3.5rem; }
 .columns h2 { margin-bottom: .5rem; }
 .desk { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); margin-top: 2rem; }
 .desk h2 { margin: 0; line-height: 2.75rem; }
-.side { display: grid; gap: 1.25rem; align-content: start; }
+.side { display: grid; gap: 1.25rem; align-content: start; grid-column: 2; grid-row: 1 / span 2; }
+.desk { grid-template-rows: auto 1fr; }
+.today .figures { background: none; padding: 0; margin-bottom: 1.25rem; } .today .figures strong { font-size: 1.75rem; }
 .taps li { display: grid; grid-template-columns: 4.5rem 1fr auto; gap: .75rem; align-items: baseline; padding: .4375rem 0; border-bottom: 1px solid var(--line); }
 .taps small { display: block; }
 .taps time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .9375rem; }
@@ -232,7 +239,7 @@ dialog .changes { max-height: 55vh; overflow-y: auto; }
 @media (max-width: 64rem) {
   .top { grid-template-columns: 1fr auto; } .top nav { grid-row: 2; grid-column: 1 / -1; }
   .brand { padding-bottom: .5rem; }
-  .desk { grid-template-columns: minmax(0, 1fr); }
+  .desk { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .side { grid-column: 1; grid-row: auto; }
   .setting { grid-template-columns: minmax(0, 1fr); gap: .75rem; } .setting > *, .setting > :is(h2, .section-head) { grid-column: 1; grid-row: auto; }
   .setting > .section-head { display: flex; }
 }
@@ -249,7 +256,7 @@ dialog .changes { max-height: 55vh; overflow-y: auto; }
   .tally .state { margin: 0; } .tally .detail { align-self: start; }
   .books { height: 9rem; }
   .columns, .figures, .inline-form, .pair { grid-template-columns: minmax(0, 1fr); }
-  .figures { padding: 1.25rem; gap: 1.25rem; }
+  .figures { padding: 1.25rem; gap: 1.25rem; } .today .figures { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; } .today .figures strong { font-size: 1.25rem; }
   .section-head input { max-width: none; }
   .filters .field { flex: 1 1 9rem; } .filters .field:has([type="search"]) { max-width: none; }
   .presets { width: 100%; gap: .375rem; } .presets button, .presets button:is(:first-child, :last-child) { flex: 1 1 auto; margin: 0; border-radius: 5px; padding-inline: .5rem; font-size: .9375rem; }
