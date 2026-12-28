@@ -29,6 +29,10 @@ In Supabase, also open **Authentication > Sign In / Providers** and turn off **A
 
 Use made-up students until the university approves real records.
 
+### Sample data
+
+`supabase/samples` has two scripts to paste into the Supabase SQL Editor. `add-sample-data.sql` adds 40 made-up students (numbers start with `SAMPLE-`) with two months of visits. `remove-sample-data.sql` removes them again. Remove them before the formal tests, or they will change the counts and reports.
+
 ## Connect the ESP32 stations
 
 See [docs/station-api.md](docs/station-api.md). An ESP32 cannot reach `localhost`. During testing, use the computer's address on the same Wi-Fi, such as `http://192.168.1.20:3000`. For the formal tests, put the server on an HTTPS host.
