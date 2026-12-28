@@ -33,9 +33,10 @@ export function shelf(d: Dashboard, before: Set<string> | null, pick: (id: strin
     if (!book) return h('i', { class: d.capacity === null ? 'space' : 'space free' });
     const { visit } = book;
     const { height, cloth } = look(book.key);
-    const el = h('i', { class: `book cloth-${cloth}${visit?.needsReview ? ' unsure' : ''}${i >= slots ? ' over' : ''}${visit && before && !before.has(visit.id) ? ' arrive' : ''}` },
+    const el = h('i', { class: `book cloth-${cloth}${visit?.needsReview ? ' unsure' : ''}${i >= slots ? ' over' : ''}${!before ? ' rise' : visit && !before.has(visit.id) ? ' arrive' : ''}`, 'data-id': visit?.id },
       visit && h('span', null, visit.studentNo));
     el.style.height = `${height}%`;
+    if (!before) el.style.animationDelay = `${Math.round((i / Math.max(12, books.length)) * 600)}ms`; // one after another, within 0.6 s
     if (visit) {
       el.addEventListener('pointerenter', () => {
         tip.replaceChildren(h('b', null, visit.fullName ?? visit.studentNo),

@@ -30,11 +30,14 @@ export function columnChart(points: Point[], xName: string, yName: string, space
       tip.style.top = `${(y(p.value) / H) * 100}%`;
     };
     const hide = () => { tip.hidden = true; };
-    return svg('g', { class: 'col', tabindex: 0, role: 'img', 'aria-label': `${p.full}: ${p.value} ${yName.toLowerCase()}`, onpointerenter: show, onfocus: show, onpointerleave: hide, onblur: hide },
+    const col = svg('g', { class: 'col', tabindex: 0, role: 'img', 'aria-label': `${p.full}: ${p.value} ${yName.toLowerCase()}`, onpointerenter: show, onfocus: show, onpointerleave: hide, onblur: hide },
       svg('rect', { x: left + band * i, y: top, width: band, height: H - top - bottom, fill: 'transparent' }),
       p.value > 0 && svg('path', { d: `M${x} ${y(0)}V${y(p.value) + r}q0 ${-r} ${r} ${-r}h${width - 2 * r}q${r} 0 ${r} ${r}V${y(0)}z` }),
       i === firstMax && p.value > 0 && svg('text', { x: x + width / 2, y: y(p.value) - 5, 'text-anchor': 'middle', class: 'peak' }, p.value.toLocaleString('en')),
       i % every === 0 && svg('text', { x: left + band * (i + 0.5), y: H - 8, 'text-anchor': 'middle' }, p.label));
+    const bar = col.querySelector('path');
+    if (bar) bar.style.animationDelay = `${Math.round((i / points.length) * 300)}ms`;
+    return col;
   });
 
   return h('div', { class: 'chart' },

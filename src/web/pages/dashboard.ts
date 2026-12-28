@@ -3,6 +3,7 @@ import { hourChart } from '../chart.js';
 import { h, toast } from '../dom.js';
 import { ago, clock, day, duration, hour, plural, time, today } from '../format.js';
 import { LEVEL, pollNow, watch, type Dashboard, type Inside } from '../live.js';
+import { countUp, move, shelfChange, still } from '../motion.js';
 import { shelf } from '../shelf.js';
 import { figure, type Analytics } from './reports.js';
 import { closeVisit } from './visits.js';
@@ -41,6 +42,7 @@ export function dashboardPage(root: HTMLElement) {
 
   let data: Dashboard | null = null;
   let lastTap = 0;
+  let known: Set<string> | null = null; // who was inside at the last draw, to mark new rows
   const drawn = new Map<HTMLElement, string>();
   /** Redraws a part only when its content changed, so text can be selected and a focused button keeps its focus. */
   function redraw(box: HTMLElement, content: unknown, draw: () => (Node | string)[]) {
@@ -56,7 +58,7 @@ export function dashboardPage(root: HTMLElement) {
     if (search.value) { search.value = ''; drawInside(); }
     const row = insideBox.querySelector<HTMLElement>(`tr[data-visit="${id}"]`);
     if (!row) return;
-    row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    row.scrollIntoView({ block: 'center', behavior: still() ? 'auto' : 'smooth' });
     row.classList.remove('found');
     void row.offsetWidth; // restarts the highlight when the same book is picked twice
     row.classList.add('found');
@@ -76,7 +78,7 @@ export function dashboardPage(root: HTMLElement) {
         h('tbody', null, rows.map((v) => row(v, d.serverTime))))]);
   }
 
-  const row = (v: Inside, serverTime: string) => h('tr', { 'data-visit': v.id, class: v.needsReview && 'late' },
+  const row = (v: Inside, serverTime: string) => h('tr', { 'data-visit': v.id, class: `${v.needsReview ? 'late' : ''}${known && !known.has(v.id) ? ' found' : ''}` },
     h('td', null, h('b', null, v.studentNo), v.fullName && h('small', null, v.fullName)),
     h('td', null, time(v.timeIn), v.needsReview && h('small', { class: 'warn' }, day(v.timeIn))),
     h('td', { class: 'num' }, v.needsReview ? h('span', { class: 'warn' }, 'Missed time-out') : duration((Date.parse(serverTime) - Date.parse(v.timeIn)) / 60_000)),
@@ -115,6 +117,7 @@ export function dashboardPage(root: HTMLElement) {
     try {
       const a = await get<Analytics>(`/analytics${query({ from: today(), to: today() })}`);
       if (key !== summaryKey) return;
+      if (drawn.has(todayBox)) todayBox.classList.add('drawn'); // the chart grows once, not on every tap
       redraw(todayBox, a, () => !a.entries ? [h('p', { class: 'empty' }, 'No visits yet today.')] : [
         h('dl', { class: 'figures' },
           figure('Visits', String(a.entries), plural(a.students, 'different student')),
@@ -134,9 +137,17 @@ export function dashboardPage(root: HTMLElement) {
       data = live.data;
       const d = live.data;
       now.className = `now is-${d.level}`;
-      count.textContent = String(d.count);
+      if (count.dataset.count !== String(d.count)) {
+        const was = count.dataset.count;
+        count.dataset.count = count.textContent = String(d.count);
+        if (was === undefined) countUp(count, d.count);
+        else move(count, [{ transform: `translateY(${d.count > Number(was) ? 35 : -35}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 450);
+      }
       unit.textContent = d.count === 1 ? 'student inside' : 'students inside';
-      state.textContent = LEVEL[d.level];
+      if (state.textContent !== LEVEL[d.level]) {
+        state.textContent = LEVEL[d.level];
+        move(state, [{ transform: 'scale(.7)', opacity: 0 }, { transform: 'scale(1.12)', opacity: 1, offset: .6 }, { transform: 'none' }], 500);
+      }
       // Not redrawn on a tap while there is no capacity, so a number being typed is kept.
       redraw(detail, d.capacity === null ? null : [d.capacity, d.count], () => d.capacity === null ? [capacityForm()]
         : [d.level === 'above' ? `${d.count - d.capacity} over the capacity of ${d.capacity}` : d.level === 'full' ? `All ${d.capacity} places are taken` : `${plural(d.remaining!, 'place')} left of ${d.capacity}`]);
@@ -144,7 +155,7 @@ export function dashboardPage(root: HTMLElement) {
       if (announce.textContent !== spoken) announce.textContent = spoken; // read aloud only when the level changes
 
       const before = drawn.has(shelfBox) ? new Set((JSON.parse(drawn.get(shelfBox)!)[1] as Inside[]).map((v) => v.id)) : null;
-      redraw(shelfBox, [d.capacity, d.inside], () => [shelf(d, before, find)]);
+      shelfChange(shelfBox, () => redraw(shelfBox, [d.capacity, d.inside], () => [shelf(d, before, find)]));
 
       redraw(notice, d.needsReview, () => d.needsReview ? [h('p', { class: 'notice' },
         h('span', null, h('b', null, `${plural(d.needsReview, 'student')} did not time out on an earlier day.`),
@@ -152,6 +163,7 @@ export function dashboardPage(root: HTMLElement) {
         h('a', { class: 'button', href: '#/visits?status=review' }, 'Review these visits'))] : []);
 
       drawInside();
+      known = new Set(d.inside.map((v) => v.id));
       const newest = d.recent[0]?.id ?? 0;
       redraw(tapsBox, d.recent, () => [
         d.recent.length ? h('ol', { class: 'taps' }, d.recent.slice(0, 8).map((s) => {
@@ -161,6 +173,10 @@ export function dashboardPage(root: HTMLElement) {
             h('span', null, h('b', null, s.studentNo ?? `Card ${s.uid}`), tag !== 'In' && tag !== 'Out' && h('small', null, text)),
             h('time', null, clock(s.at)));
         })) : h('p', { class: 'empty' }, 'No taps yet. The next card tapped at a station shows here.')]);
+      if (lastTap) tapsBox.querySelectorAll<HTMLElement>('.arrive:not([data-moved])').forEach((li) => {
+        li.dataset.moved = '';
+        move(li, [{ marginTop: `${-li.offsetHeight}px`, opacity: 0 }, { marginTop: '0', opacity: 1 }], 400);
+      });
       void drawToday(d);
       lastTap = newest;
 

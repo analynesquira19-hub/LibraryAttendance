@@ -1,6 +1,7 @@
 import { ApiError, get, hasSession, signIn, signOut, startAuth, type Me } from './api.js';
 import { field, h } from './dom.js';
 import { LEVEL, watch } from './live.js';
+import { move } from './motion.js';
 import { dashboardPage } from './pages/dashboard.js';
 import { reportsPage } from './pages/reports.js';
 import { settingsPage } from './pages/settings.js';
@@ -62,6 +63,8 @@ function showPage(moved = true) {
   const { path, params } = route();
   const [label, page] = PAGES[path]!;
   document.title = `${label} | Library attendance`;
+  const order = Object.keys(PAGES);
+  const step = order.indexOf(path) - order.indexOf(app.dataset.page ?? path);
   app.dataset.page = path;
   app.querySelectorAll<HTMLElement>('.top nav a').forEach((a) => {
     if (a.dataset.path === path) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -70,6 +73,8 @@ function showPage(moved = true) {
   const box = h('div', { class: 'page' });
   main.replaceChildren(box);
   leave = page(box, params);
+  // The page comes in from the side its tab is on.
+  if (step) move(box, [{ transform: `translateX(${step > 0 ? 2.5 : -2.5}rem)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 280);
   if (moved) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
 }
 
@@ -92,18 +97,19 @@ function showSignIn(message = '') {
     reveal.setAttribute('aria-pressed', String(show));
     reveal.textContent = show ? 'Hide' : 'Show';
   } }, 'Show');
-  app.replaceChildren(h('main', { class: 'cover' }, h('form', { class: 'plate', onsubmit: async (e: SubmitEvent) => {
+  const plate = h('form', { class: 'plate', onsubmit: async (e: SubmitEvent) => {
     e.preventDefault();
     error.textContent = '';
     button.disabled = true;
     button.textContent = 'Signing in';
-    try { await signIn(email.value.trim(), password.value); await enter(); } catch (err) { error.textContent = (err as Error).message; password.focus(); }
+    try { await signIn(email.value.trim(), password.value); await enter(); } catch (err) { error.textContent = (err as Error).message; password.focus(); if (plate.isConnected) move(plate, [0, -8, 8, -5, 5, 0].map((x) => ({ transform: `translateX(${x}px)` })), 350); }
     button.disabled = false;
     button.textContent = 'Sign in';
   } }, seal(), h('h1', null, 'Library attendance'), h('p', { class: 'sub' }, 'For library staff of EVSU Ormoc Campus'),
     field('Email', email),
     h('div', { class: 'field' }, h('label', { for: 'password' }, 'Password'), h('div', { class: 'reveal' }, password, reveal)),
-    error, button)));
+    error, button);
+  app.replaceChildren(h('main', { class: 'cover' }, plate));
   email.focus();
 }
 

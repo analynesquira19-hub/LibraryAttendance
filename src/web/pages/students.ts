@@ -127,7 +127,7 @@ async function registerCard(s: Student, done: () => void, isNew = false) {
     const left = countdown();
     left.set(LIMIT);
     const rejected = h('p', { class: 'error', role: 'alert' });
-    body.replaceChildren(h('p', { class: 'big', role: 'status' }, 'Tap the card at the Time-In station'), ...left.nodes, rejected, h('div', { class: 'actions' }, cancel()));
+    body.replaceChildren(h('div', { class: 'tapping', 'aria-hidden': 'true' }, h('i', { class: 'reader' }), h('i', { class: 'card' })), h('p', { class: 'big', role: 'status' }, 'Tap the card at the Time-In station'), ...left.nodes, rejected, h('div', { class: 'actions' }, cancel()));
     async function poll() {
       try {
         const r = await get<Registration>(`/registrations/${session}`, 5000);
