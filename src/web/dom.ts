@@ -35,7 +35,8 @@ function add(el: Element, children: Child[]) {
 let toastTimer = 0;
 export function toast(message: string, bad = false) {
   const el = document.getElementById('toast')!;
-  el.textContent = message;
+  // A drawn tick says it worked before the words are read.
+  el.replaceChildren(...(bad ? [] : [svg('svg', { viewBox: '0 0 20 20', 'aria-hidden': 'true' }, svg('path', { d: 'M4 10.5l4 4 8-9', pathLength: 1 }))]), message);
   el.className = bad ? 'show bad' : 'show';
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => el.classList.remove('show'), bad ? 8000 : 4000);
