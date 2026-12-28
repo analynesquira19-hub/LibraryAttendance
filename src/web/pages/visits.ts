@@ -1,6 +1,6 @@
 import { download, get, post, query } from '../api.js';
 import { field, formModal, h, modal, pager, select, toast } from '../dom.js';
-import { day, duration, fromInput, plural, time, toInput } from '../format.js';
+import { day, daysAgo, duration, fromInput, plural, time, today, toInput } from '../format.js';
 import type { Student } from './students.js';
 
 interface Visit { id: string; studentNo: string; fullName: string | null; timeIn: string; timeOut: string | null; status: string; corrected: boolean; needsReview: boolean }
@@ -36,44 +36,36 @@ export function visitsPage(root: HTMLElement, params: URLSearchParams) {
             h('td', null, day(v.timeIn)), h('td', { 'data-label': 'In' }, time(v.timeIn)),
             h('td', v.timeOut ? { 'data-label': 'Out' } : null, v.timeOut ? time(v.timeOut) : '', v.timeOut && day(v.timeOut) !== day(v.timeIn) && h('small', null, day(v.timeOut))),
             h('td', null, v.timeOut ? duration((Date.parse(v.timeOut) - Date.parse(v.timeIn)) / 60_000) : ''),
-            h('td', null, h('span', { class: v.needsReview ? 'warn' : '' }, statusLabel(v)), v.corrected && h('small', null, 'Corrected')),
+            h('td', null, h('span', { class: `status ${v.needsReview ? 'warn' : v.status === 'open' ? 'is-in' : ''}` }, statusLabel(v)), v.corrected && h('small', null, 'Corrected')),
             h('td', { class: 'row-actions' },
-              v.status !== 'void' && h('button', { onclick: () => correct(v) }, 'Correct'),
+              v.status !== 'void' && h('button', { onclick: () => correct(v) }, v.status === 'open' ? 'Close visit' : 'Correct'),
               v.corrected && h('button', { onclick: () => history(v) }, 'History'))))))),
         pager(page, data.total, 50, (p) => { page = p; void load(); }) ?? '',
-      ] : [h('p', { class: 'empty' }, 'No visits match. Change the filters, or wait for the first tap.')]));
+      ] : Object.values(filters()).some(Boolean)
+        ? [h('div', { class: 'empty' }, h('p', null, 'No visits match these filters.'), h('button', { onclick: clear }, 'Clear filters'))]
+        : [h('p', { class: 'empty' }, 'No visits yet. A visit starts when a student taps at the Time-In station.')]));
     } catch (err) {
       if (mine === ticket) list.replaceChildren(h('p', { class: 'error', role: 'alert' }, (err as Error).message));
     }
   }
 
-  async function correct(v: Visit) {
-    const isOpen = v.status === 'open';
-    const timeIn = h('input', { type: 'datetime-local', step: 1, name: 'timeIn', required: true, value: toInput(v.timeIn) });
-    const timeOut = h('input', { type: 'datetime-local', step: 1, name: 'timeOut', value: v.timeOut ? toInput(v.timeOut) : '' });
-    const times = h('div', { class: 'pair' }, field('Time in', timeIn), field('Time out', timeOut));
-    const action = select('action', [
-      ['set_times', isOpen ? 'Set the correct times' : 'Change the times'],
-      ...(isOpen ? [['close_unknown', 'Student left, time not known'] as [string, string]] : []),
-      ['void', 'Remove this visit, it was a mistake'],
-    ], 'set_times');
-    const update = () => { const on = action.value === 'set_times'; times.hidden = !on; timeIn.disabled = timeOut.disabled = !on; timeOut.required = !isOpen; };
-    action.addEventListener('change', update);
-    update();
-    const saved = await formModal(`Correct visit of ${v.studentNo}`, [
-      field('What needs to change', action), times,
-      field('Reason', h('input', { name: 'reason', required: true, maxlength: 500, placeholder: 'For example: forgot to tap out' }), 'Saved in the correction history with your name.'),
-    ], 'Save correction', async (d) => {
-      await post(`/visits/${v.id}/correct`, {
-        action: d.action, reason: d.reason, timeIn: d.timeIn ? fromInput(d.timeIn) : null, timeOut: d.timeOut ? fromInput(d.timeOut) : null,
-      });
-    });
-    if (saved) { toast('Correction saved'); void load(); }
-  }
+  const correct = (v: Visit) => v.status === 'open' ? closeVisit(v, new Date().toISOString(), load) : correctVisit(v, load);
 
   async function add() {
+    const matches = h('datalist', { id: 'student-matches' });
+    const studentNo = h('input', { name: 'studentNo', required: true, autocomplete: 'off', list: 'student-matches', placeholder: 'Type a number or name' });
+    let wait = 0;
+    studentNo.addEventListener('input', () => {
+      clearTimeout(wait);
+      wait = window.setTimeout(async () => {
+        const text = studentNo.value.trim();
+        if (text.length < 2) return;
+        const found = await get<{ rows: Student[] }>(`/students${query({ search: text })}`).catch(() => null);
+        if (found && text === studentNo.value.trim()) matches.replaceChildren(...found.rows.slice(0, 8).map((s) => h('option', { value: s.studentNo }, s.fullName)));
+      }, 250);
+    });
     const saved = await formModal('Add a missed visit', [
-      field('Student number', h('input', { name: 'studentNo', required: true, autocomplete: 'off' })),
+      field('Student number', studentNo), matches,
       h('div', { class: 'pair' },
         field('Time in', h('input', { type: 'datetime-local', name: 'timeIn', required: true })),
         field('Time out', h('input', { type: 'datetime-local', name: 'timeOut' }), 'Leave empty if still inside.')),
@@ -92,23 +84,67 @@ export function visitsPage(root: HTMLElement, params: URLSearchParams) {
       const data = await get<{ rows: Change[] }>(`/changes${query({ visit: v.id })}`);
       const { dialog } = modal(`History of visit by ${v.studentNo}`, [changeList(data.rows),
         h('div', { class: 'actions' }, h('button', { onclick: () => dialog.close() }, 'Close'))]);
-    } catch (err) { toast((err as Error).message); }
+    } catch (err) { toast((err as Error).message, true); }
   }
 
   const exportButton = h('button', { onclick: async () => {
     exportButton.disabled = true;
-    try { await download(`/visits.csv${query(filters())}`, 'library-visits.csv'); } catch (err) { toast((err as Error).message); }
+    try { await download(`/visits.csv${query(filters())}`, 'library-visits.csv'); } catch (err) { toast((err as Error).message, true); }
     exportButton.disabled = false;
   } }, 'Export to Excel (CSV)');
 
+  const ranges: [string, () => [string, string]][] = [
+    ['Any date', () => ['', '']], ['Today', () => [today(), today()]], ['Yesterday', () => [daysAgo(1), daysAgo(1)]], ['Last 7 days', () => [daysAgo(6), today()]],
+  ];
+  const buttons = ranges.map(([label, dates]) => h('button', { onclick: () => { [from.value, to.value] = dates(); reload(); } }, label));
+  function clear() { from.value = to.value = search.value = status.value = ''; reload(); }
+
   let typing = 0;
-  const reload = () => { page = 1; void load(); };
+  const reload = () => {
+    page = 1;
+    buttons.forEach((b, i) => { const [f, t] = ranges[i]![1](); b.setAttribute('aria-pressed', String(f === from.value && t === to.value)); });
+    void load();
+  };
   search.addEventListener('input', () => { clearTimeout(typing); typing = window.setTimeout(reload, 250); });
   for (const el of [from, to, status]) el.addEventListener('change', reload);
   root.append(
     h('header', { class: 'page-head' }, h('h1', null, 'Visits'), h('div', { class: 'head-actions' }, exportButton, h('button', { class: 'primary', onclick: add }, 'Add missed visit'))),
-    h('div', { class: 'filters' }, field('From', from), field('To', to), field('Status', status), field('Search', search)), list);
-  void load();
+    h('div', { class: 'filters' }, h('div', { class: 'presets', role: 'group', 'aria-label': 'Dates' }, buttons), field('From', from), field('To', to), field('Status', status), field('Search', search)), list);
+  reload();
+}
+
+/** For a student who left without tapping out. Also reached from the dashboard. */
+export async function closeVisit(v: Pick<Visit, 'id' | 'studentNo' | 'fullName' | 'timeIn' | 'needsReview'>, now: string, done: () => unknown) {
+  const timeIn = h('input', { type: 'datetime-local', step: 1, name: 'timeIn', required: true, value: toInput(v.timeIn) });
+  const timeOut = h('input', { type: 'datetime-local', step: 1, name: 'timeOut', required: true, value: v.needsReview ? '' : toInput(now) });
+  const times = h('div', { class: 'pair' }, field('Time in', timeIn), field('Time out', timeOut));
+  const action = select('action', [['set_times', 'I know when they left'], ['close_unknown', 'They left, time not known'], ['void', 'The visit was a mistake, remove it']],
+    v.needsReview ? 'close_unknown' : 'set_times');
+  await saveVisit(v, `Close the visit of ${v.studentNo}`, action, times, [timeIn, timeOut], 'Close visit', 'Visit closed', done);
+}
+
+async function correctVisit(v: Visit, done: () => unknown) {
+  const timeIn = h('input', { type: 'datetime-local', step: 1, name: 'timeIn', required: true, value: toInput(v.timeIn) });
+  const timeOut = h('input', { type: 'datetime-local', step: 1, name: 'timeOut', required: true, value: v.timeOut ? toInput(v.timeOut) : '' });
+  const times = h('div', { class: 'pair' }, field('Time in', timeIn), field('Time out', timeOut));
+  const action = select('action', [['set_times', 'Change the times'], ['void', 'The visit was a mistake, remove it']], 'set_times');
+  await saveVisit(v, `Correct the visit of ${v.studentNo}`, action, times, [timeIn, timeOut], 'Save correction', 'Correction saved', done);
+}
+
+async function saveVisit(v: Pick<Visit, 'id' | 'fullName' | 'timeIn'>, title: string, action: HTMLSelectElement, times: HTMLElement, inputs: HTMLInputElement[], button: string, saidDone: string, done: () => unknown) {
+  const update = () => { const on = action.value === 'set_times'; times.hidden = !on; for (const i of inputs) i.disabled = !on; };
+  action.addEventListener('change', update);
+  update();
+  const saved = await formModal(title, [
+    h('p', { class: 'note' }, `${v.fullName ? `${v.fullName}, timed` : 'Timed'} in ${day(v.timeIn)}, ${time(v.timeIn)}`),
+    field('What happened', action), times,
+    field('Reason', h('input', { name: 'reason', required: true, maxlength: 500, placeholder: 'For example: forgot to tap out' }), 'Saved in the change history with your name.'),
+  ], button, async (d) => {
+    await post(`/visits/${v.id}/correct`, {
+      action: d.action, reason: d.reason, timeIn: d.timeIn ? fromInput(d.timeIn) : null, timeOut: d.timeOut ? fromInput(d.timeOut) : null,
+    });
+  });
+  if (saved) { toast(saidDone); void done(); }
 }
 
 const ACTION: Record<string, string> = {

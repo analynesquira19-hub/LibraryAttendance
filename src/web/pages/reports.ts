@@ -43,7 +43,7 @@ export function reportsPage(root: HTMLElement) {
   from.addEventListener('change', load);
   to.addEventListener('change', load);
   const exportButton = h('button', { onclick: async () => {
-    try { await download(`/visits.csv${query({ from: from.value, to: to.value })}`, `library-visits-${from.value}-to-${to.value}.csv`); } catch (err) { toast((err as Error).message); }
+    try { await download(`/visits.csv${query({ from: from.value, to: to.value })}`, `library-visits-${from.value}-to-${to.value}.csv`); } catch (err) { toast((err as Error).message, true); }
   } }, 'Export to Excel (CSV)');
   root.append(
     h('header', { class: 'page-head' }, h('h1', null, 'Reports'), h('div', { class: 'head-actions' }, exportButton, h('button', { onclick: () => window.print() }, 'Print'))),

@@ -18,3 +18,9 @@ export function duration(minutes: number) {
 }
 export const hour = (n: number) => `${n % 12 || 12} ${n < 12 ? 'AM' : 'PM'}`;
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+
+/** How long ago, measured by the server's clock. Older than a day shows the date. */
+export function ago(iso: string, now: string) {
+  const minutes = Math.floor((Date.parse(now) - Date.parse(iso)) / 60_000);
+  return minutes < 1 ? 'just now' : minutes < 1440 ? `${duration(minutes)} ago` : `${day(iso)}, ${time(iso)}`;
+}

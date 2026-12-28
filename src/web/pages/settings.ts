@@ -10,10 +10,10 @@ const ROLES: [string, string][] = [['librarian', 'Librarian'], ['admin', 'Admini
 
 export function settingsPage(root: HTMLElement, me: Me) {
   const admin = me.role === 'admin';
-  const rules = h('section');
-  const stations = h('section');
-  const staff = h('section');
-  const changes = h('section');
+  const rules = h('section', { class: 'setting' });
+  const stations = h('section', { class: 'setting' });
+  const staff = h('section', { class: 'setting' });
+  const changes = h('section', { class: 'setting' });
   let page = 1;
 
   /** Reload one section and show its own error, so one failure does not hide the rest. */
@@ -23,17 +23,14 @@ export function settingsPage(root: HTMLElement, me: Me) {
   const loadSettings = () => guard(rules, async () => {
     const s = await get<Settings>('/settings');
     stations.replaceChildren(h('h2', null, 'Scanning stations'), h('div', { class: 'scroll' }, h('table', null,
-      h('thead', null, h('tr', null, h('th', null, 'Station'), h('th', null, 'Last heard'), h('th', null, 'Status'), admin && h('th', null, h('span', { class: 'sr' }, 'Actions')))),
+      h('thead', null, h('tr', null, h('th', null, 'Station'), h('th', null, 'Last contact'), h('th', null, 'Status'), admin && h('th', null, h('span', { class: 'sr' }, 'Actions')))),
       h('tbody', null, s.stations.map((t) => h('tr', null,
         h('td', null, h('b', null, t.name), h('small', null, `ID: ${t.id}`)),
         h('td', null, t.lastSeenAt ? `${day(t.lastSeenAt)}, ${time(t.lastSeenAt)}` : 'Not yet'),
         h('td', null, !t.active ? 'Turned off' : t.hasKey ? 'On' : 'Needs a key'),
         admin && h('td', { class: 'row-actions' },
           h('button', { onclick: () => issueKey(t) }, t.hasKey ? 'New key' : 'Create key'),
-          h('button', { onclick: async () => {
-            try { await put(`/stations/${t.id}`, { active: !t.active }); toast(t.active ? 'Station turned off' : 'Station turned on'); } catch (err) { toast((err as Error).message); }
-            refresh();
-          } }, t.active ? 'Turn off' : 'Turn on'))))))));
+          h('button', { onclick: () => turn(t) }, t.active ? 'Turn off' : 'Turn on'))))))));
 
     const capacity = h('input', { type: 'number', min: 1, max: 100000, step: 1, value: s.capacity ?? '', placeholder: 'Not set' });
     const cooldown = h('input', { type: 'number', min: 0, max: 60, step: 1, required: true, value: s.cooldownSeconds, disabled: !admin });
@@ -51,6 +48,18 @@ export function settingsPage(root: HTMLElement, me: Me) {
       field('Seconds between taps', cooldown, admin ? 'A second tap of the same card within this time is ignored.' : 'Only an administrator can change this.'),
       error, h('div', null, h('button', { class: 'primary' }, 'Save settings')))];
   });
+
+  async function turn(t: Station) {
+    const save = async () => { await put(`/stations/${t.id}`, { active: !t.active }); };
+    if (t.active) {
+      const off = await formModal(`Turn off ${t.name}?`, [h('p', null, 'It stops recording taps until you turn it on again.')], 'Turn off', save, true);
+      if (!off) return;
+      toast('Station turned off');
+    } else {
+      try { await save(); toast('Station turned on'); } catch (err) { toast((err as Error).message, true); }
+    }
+    refresh();
+  }
 
   async function issueKey(t: Station) {
     let key = '';

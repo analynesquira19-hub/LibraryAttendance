@@ -4,12 +4,13 @@ interface Point { label: string; full: string; value: number }
 
 /** One-series column chart with a tooltip on hover and focus, and the same numbers as a table. */
 export function columnChart(points: Point[], xName: string, yName: string) {
-  const W = 760, H = 240, left = 40, bottom = 26, top = 18;
+  // Drawn at the size it is shown, so its text matches the page on a phone and on a wide screen.
+  const W = Math.min(1200, Math.max(320, document.querySelector('.filters')?.clientWidth ?? 760)), H = 260, left = 40, bottom = 26, top = 18;
   const max = Math.max(1, ...points.map((p) => p.value));
   const step = niceStep(max / 4);
   const ceiling = Math.ceil(max / step) * step;
   const band = (W - left) / points.length;
-  const width = Math.min(24, Math.max(2, band - 2));
+  const width = Math.min(40, Math.max(2, band - 2));
   const y = (v: number) => top + (H - top - bottom) * (1 - v / ceiling);
   const every = Math.ceil(points.length / Math.max(1, Math.floor((W - left) / 62)));
   const firstMax = points.findIndex((p) => p.value === max);

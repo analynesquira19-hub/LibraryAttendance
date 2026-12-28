@@ -33,12 +33,12 @@ function add(el: Element, children: Child[]) {
 }
 
 let toastTimer = 0;
-export function toast(message: string) {
+export function toast(message: string, bad = false) {
   const el = document.getElementById('toast')!;
   el.textContent = message;
-  el.classList.add('show');
+  el.className = bad ? 'show bad' : 'show';
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => el.classList.remove('show'), 4000);
+  toastTimer = window.setTimeout(() => el.classList.remove('show'), bad ? 8000 : 4000);
 }
 
 export function field(label: string, input: HTMLElement, hint?: string) {
